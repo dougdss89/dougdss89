@@ -30,6 +30,7 @@ THEMES = {
 QUERY = """
 query($login: String!) {
   user(login: $login) {
+    id
     contributionsCollection {
       contributionCalendar {
         totalContributions
@@ -38,7 +39,35 @@ query($login: String!) {
     }
     repositories(first: 100, ownerAffiliations: OWNER, isFork: false, privacy: PUBLIC) {
       totalCount
-      nodes { languages(first: 20) { edges { size node { name color } } } }
+      nodes { name languages(first: 20) { edges { size node { name color } } } }
+    }
+  }
+}
+"""
+
+BRANCHES_QUERY = """
+query($login: String!, $repo: String!, $cursor: String) {
+  repository(owner: $login, name: $repo) {
+    refs(refPrefix: "refs/heads/", first: 100, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { name }
+    }
+  }
+}
+"""
+
+COMMITS_QUERY = """
+query($login: String!, $repo: String!, $ref: String!, $author: ID!, $cursor: String) {
+  repository(owner: $login, name: $repo) {
+    ref(qualifiedName: $ref) {
+      target {
+        ... on Commit {
+          history(first: 100, after: $cursor, author: {id: $author}) {
+            pageInfo { hasNextPage endCursor }
+            nodes { authoredDate messageHeadline }
+          }
+        }
+      }
     }
   }
 }
@@ -61,6 +90,45 @@ def call(url: str, body: dict | None = None) -> dict:
 def count(kind: str, query: str) -> int:
     params = urllib.parse.urlencode({"q": query, "per_page": 1})
     return call(f"https://api.github.com/search/{kind}?{params}")["total_count"]
+
+
+def graphql(query: str, **variables: str | None) -> dict:
+    body = {"query": query, "variables": variables}
+    return call("https://api.github.com/graphql", body)["data"]
+
+
+def branches(repo: str) -> list[str]:
+    names, cursor = [], None
+    while True:
+        refs = graphql(BRANCHES_QUERY, login=USER, repo=repo, cursor=cursor)["repository"]["refs"]
+        names += [node["name"] for node in refs["nodes"]]
+        if not refs["pageInfo"]["hasNextPage"]:
+            return names
+        cursor = refs["pageInfo"]["endCursor"]
+
+
+def commits_in_all_branches(repos: list[str], author: str) -> int:
+    """Conta os commits do autor em todas as branches, uma vez cada.
+
+    Cherry-pick e rebase mudam o SHA, mas preservam a data de autoria e o título. Por isso a
+    chave é essa dupla, e não o SHA.
+    """
+    seen: set[tuple[str, str, str]] = set()
+    for repo in repos:
+        for branch in branches(repo):
+            cursor = None
+            while True:
+                data = graphql(COMMITS_QUERY, login=USER, repo=repo, ref=f"refs/heads/{branch}",
+                               author=author, cursor=cursor)  # fmt: skip
+                ref = data["repository"]["ref"]
+                if ref is None:  # branch apagada durante a execução
+                    break
+                history = ref["target"]["history"]
+                seen |= {(repo, c["authoredDate"], c["messageHeadline"]) for c in history["nodes"]}
+                if not history["pageInfo"]["hasNextPage"]:
+                    break
+                cursor = history["pageInfo"]["endCursor"]
+    return len(seen)
 
 
 def number(value: int) -> str:
@@ -171,14 +239,14 @@ def activity_card(months: list[tuple[str, int]], t: dict) -> str:
 
 
 def main() -> None:
-    user = call("https://api.github.com/graphql", {"query": QUERY, "variables": {"login": USER}})
-    user = user["data"]["user"]
+    user = graphql(QUERY, login=USER)["user"]
+    repos = [repo["name"] for repo in user["repositories"]["nodes"]]
     calendar = user["contributionsCollection"]["contributionCalendar"]
     today = date.today().isoformat()
     days = [d for w in calendar["weeks"] for d in w["contributionDays"] if d["date"] <= today]
     stats = [
         ("contribuições no ano", calendar["totalContributions"]),
-        ("commits públicos", count("commits", f"author:{USER} is:public")),
+        ("commits nas branches", commits_in_all_branches(repos, user["id"])),
         ("pull requests", count("issues", f"author:{USER} type:pr is:public")),
         ("repositórios públicos", user["repositories"]["totalCount"]),
         ("dias seguidos (recorde)", longest_streak(days)),
