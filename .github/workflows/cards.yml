@@ -1,4 +1,4 @@
-name: Atualiza cards do perfil
+name: Update profile cards
 
 on:
   schedule:
@@ -20,13 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Gera os cards de estatísticas
+      - name: Generate the stats cards
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_USER: ${{ github.repository_owner }}
         run: python3 scripts/gerar_cards.py
 
-      - name: Gera a cobrinha de contribuições
+      - name: Generate the contribution snake
         uses: Platane/snk/svg-only@v3
         with:
           github_user_name: ${{ github.repository_owner }}
@@ -34,10 +34,10 @@ jobs:
             assets/cards/snake-light.svg
             assets/cards/snake-dark.svg?palette=github-dark&color_snake=#58a6ff
 
-      - name: Publica os cards
+      - name: Publish the cards
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add assets/cards
-          git diff --cached --quiet || git commit -m "chore: atualiza cards do perfil"
+          git diff --cached --quiet || git commit -m "chore: update profile cards"
           git push

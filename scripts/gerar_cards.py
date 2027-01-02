@@ -1,7 +1,7 @@
-"""Gera os cards SVG do README de perfil (tema claro e escuro) a partir da API do GitHub.
+"""Generate the profile README SVG cards (light and dark themes) from the GitHub API.
 
-Conta apenas dados públicos, para o resultado ser o mesmo no GitHub Actions e na sua máquina.
-Uso: GITHUB_TOKEN=... GITHUB_USER=dougdss89 python3 scripts/gerar_cards.py
+Only public data is counted, so the result is the same on GitHub Actions and on your machine.
+Usage: GITHUB_TOKEN=... GITHUB_USER=dougdss89 python3 scripts/gerar_cards.py
 """
 
 import json
@@ -15,10 +15,10 @@ from pathlib import Path
 USER = os.environ.get("GITHUB_USER", "dougdss89")
 TOKEN = os.environ["GITHUB_TOKEN"]
 OUT = Path(__file__).resolve().parent.parent / "assets" / "cards"
-# Notebooks guardam as saídas junto com o código, e isso infla o tamanho em bytes.
+# Notebooks store their outputs next to the code, which inflates the size in bytes.
 IGNORED_LANGUAGES = {"Jupyter Notebook"}
 MAX_LANGUAGES = 6
-MONTHS = "jan fev mar abr mai jun jul ago set out nov dez".split()
+MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 FONT = "font-family=\"'Segoe UI',Ubuntu,'Helvetica Neue',Arial,sans-serif\""
 THEMES = {
     "dark": {"bg": "#0d1117", "border": "#30363d", "title": "#58a6ff", "text": "#e6edf3",
@@ -108,10 +108,10 @@ def branches(repo: str) -> list[str]:
 
 
 def commits_in_all_branches(repos: list[str], author: str) -> int:
-    """Conta os commits do autor em todas as branches, uma vez cada.
+    """Count the author's commits across all branches, once each.
 
-    Cherry-pick e rebase mudam o SHA, mas preservam a data de autoria e o título. Por isso a
-    chave é essa dupla, e não o SHA.
+    Cherry-pick and rebase change the SHA but keep the authored date and the headline, so that
+    pair is the key instead of the SHA.
     """
     seen: set[tuple[str, str, str]] = set()
     for repo in repos:
@@ -121,7 +121,7 @@ def commits_in_all_branches(repos: list[str], author: str) -> int:
                 data = graphql(COMMITS_QUERY, login=USER, repo=repo, ref=f"refs/heads/{branch}",
                                author=author, cursor=cursor)  # fmt: skip
                 ref = data["repository"]["ref"]
-                if ref is None:  # branch apagada durante a execução
+                if ref is None:  # branch deleted during the run
                     break
                 history = ref["target"]["history"]
                 seen |= {(repo, c["authoredDate"], c["messageHeadline"]) for c in history["nodes"]}
@@ -132,7 +132,7 @@ def commits_in_all_branches(repos: list[str], author: str) -> int:
 
 
 def number(value: int) -> str:
-    return f"{value:,}".replace(",", ".")
+    return f"{value:,}"
 
 
 def longest_streak(days: list[dict]) -> int:
@@ -191,7 +191,7 @@ def stats_card(stats: list[tuple[str, int]], t: dict) -> str:
                 f'<line x1="{step * i:.0f}" y1="62" x2="{step * i:.0f}" y2="114" '
                 f'stroke="{t["border"]}"/>'
             )
-    return card(width, 136, "Meu GitHub em números", body, t)
+    return card(width, 136, "My GitHub in numbers", body, t)
 
 
 def languages_card(items: list[tuple[str, str, float]], t: dict) -> str:
@@ -207,13 +207,13 @@ def languages_card(items: list[tuple[str, str, float]], t: dict) -> str:
         x += share * span
     for i, (name, color, share) in enumerate(items):
         cx, cy = left + (i % 2) * 190, 96 + (i // 2) * 30
-        percent = f"{share * 100:.1f}%".replace(".", ",")
+        percent = f"{share * 100:.1f}%"
         body += (
             f'<circle cx="{cx + 5}" cy="{cy - 4}" r="5" fill="{color}"/>'
             f'<text x="{cx + 18}" y="{cy}" font-size="13" fill="{t["text"]}">{escape(name)} '
             f'<tspan fill="{t["muted"]}">{percent}</tspan></text>'
         )
-    return card(415, 190, "Linguagens nos repositórios públicos", body, t)
+    return card(415, 190, "Languages in public repositories", body, t)
 
 
 def activity_card(months: list[tuple[str, int]], t: dict) -> str:
@@ -235,7 +235,7 @@ def activity_card(months: list[tuple[str, int]], t: dict) -> str:
             f'<text x="{x:.1f}" y="{base + 17}" font-size="11" text-anchor="middle" '
             f'fill="{t["muted"]}">{label}</text>'
         )
-    return card(415, 190, "Contribuições por mês", body, t)
+    return card(415, 190, "Contributions per month", body, t)
 
 
 def main() -> None:
@@ -245,11 +245,11 @@ def main() -> None:
     today = date.today().isoformat()
     days = [d for w in calendar["weeks"] for d in w["contributionDays"] if d["date"] <= today]
     stats = [
-        ("contribuições no ano", calendar["totalContributions"]),
-        ("commits nas branches", commits_in_all_branches(repos, user["id"])),
+        ("yearly contributions", calendar["totalContributions"]),
+        ("commits on all branches", commits_in_all_branches(repos, user["id"])),
         ("pull requests", count("issues", f"author:{USER} type:pr is:public")),
-        ("repositórios públicos", user["repositories"]["totalCount"]),
-        ("dias seguidos (recorde)", longest_streak(days)),
+        ("public repositories", user["repositories"]["totalCount"]),
+        ("longest streak (days)", longest_streak(days)),
     ]
     items = languages(user["repositories"]["nodes"])
     months = monthly_totals(days)
